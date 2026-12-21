@@ -8,7 +8,7 @@ const BLOQUEO_MS = 24 * 60 * 60 * 1000;
 const MAX_FALLOS_NUMERO = 3;
 const MAX_FALLOS_TOTAL = 10;
 
-const ACCESO = /^\s*hola[\s,]+lindsy[\s,.:;-]*c[oó]digo(?:\s+de\s+verificaci[oó]n)?[\s:#-]*([^\s]+?)[\s.!,]*$/i;
+const ACCESO = /^(?:hola lindsy )?codigo(?: de verificacion)? ([0-9]{8})$/;
 const limpiar = (t) =>
   String(t || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const ultimos10 = (n) => String(n || "").replace(/\D/g, "").slice(-10);
@@ -97,7 +97,7 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
     // Devuelve true si el mensaje ya quedo atendido aca.
     async manejar(numero, texto, phoneNumberId, desdeAudio = false) {
       const pareceCodigo = /c[oó]digo|verificaci[oó]n/i.test(String(texto || ""));
-      const acceso = !desdeAudio && String(texto).match(ACCESO);
+      const acceso = !desdeAudio && limpiar(texto).match(ACCESO);
       if (pareceCodigo) {
         console.log("[SESION INVITADO] Mensaje de posible acceso:", JSON.stringify({
           moduloActivo: activa,
