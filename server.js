@@ -527,6 +527,12 @@ async function transcribirAudio(mediaId) {
 }
 
 async function procesarAsistentePersonal(numero, texto, phoneNumberId = ID_TELEFONO_PREDETERMINADO, desdeAudio = false) {
+  // Si quedo un mensaje del protocolo esperando respuesta a la plantilla, se entrega primero
+  const enCola = mensajesPendientes.get(ultimos10(numero));
+  if (enCola && sesionInvitado.esRespuesta(numero)) {
+    mensajesPendientes.delete(ultimos10(numero));
+    await enviar(numero, enCola.mensaje, phoneNumberId);
+  }
   if (await sesionInvitado.manejar(numero, texto, phoneNumberId, desdeAudio)) return;
 
   if (!groq) {
