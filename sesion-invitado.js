@@ -8,7 +8,7 @@ const BLOQUEO_MS = 24 * 60 * 60 * 1000;
 const MAX_FALLOS_NUMERO = 3;
 const MAX_FALLOS_TOTAL = 10;
 
-const ACCESO = /^(?:hola lindsy )?codigo(?: de verificacion)? ([0-9]{8})$/;
+const ACCESO = /^(?:hola lindsy )?codigo(?: de verif(?:ic)?acion)? ([0-9]{8})$/;
 const limpiar = (t) =>
   String(t || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const ultimos10 = (n) => String(n || "").replace(/\D/g, "").slice(-10);
