@@ -103,6 +103,7 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
           moduloActivo: activa,
           coincideFormato: Boolean(acceso),
           desdeAudio: Boolean(desdeAudio),
+          textoNormalizadoSeguro: limpiar(texto).replace(/\\d/g, "•").slice(0, 100),
           numeroTerminaEn: String(numero || "").replace(/\\D/g, "").slice(-4),
         }));
       }
