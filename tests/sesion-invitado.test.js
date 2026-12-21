@@ -10,7 +10,7 @@ const par = crypto.generateKeyPairSync("rsa", {
 });
 
 function descifrar(token) {
-  assert.match(token, /^SOMBRA1\\./);
+  assert.match(token, /^SOMBRA1\./);
   const sobre = JSON.parse(Buffer.from(token.slice(8), "base64url").toString("utf8"));
   assert.equal(sobre.v, 1);
   assert.equal(sobre.alg, "RSA-OAEP-256+A256GCM");
