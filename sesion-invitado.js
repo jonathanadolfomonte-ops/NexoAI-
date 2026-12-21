@@ -1,5 +1,4 @@
-// Sesion desde un numero prestado, con clave, y "protocolo ojo de halcon".
-// La clave, el destinatario y el mensaje van en variables de entorno (este repositorio es publico).
+// Sesion desde un numero prestado y respuestas protegidas con Codigo Sombra.
 import crypto from "node:crypto";
 
 const DURACION_MS = 15 * 60 * 1000;
@@ -7,29 +6,59 @@ const REENVIO_MS = 24 * 60 * 60 * 1000;
 const BLOQUEO_MS = 24 * 60 * 60 * 1000;
 const MAX_FALLOS_NUMERO = 3;
 const MAX_FALLOS_TOTAL = 10;
+const AAD_SOMBRA = Buffer.from("NEXOAI-CODIGO-SOMBRA-V1");
 
 const ACCESO = /^(?:hola lindsy )?codigo(?: de verif(?:ic)?acion)? ([0-9]{8})$/;
 const limpiar = (t) =>
-  String(t || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const ultimos10 = (n) => String(n || "").replace(/\D/g, "").slice(-10);
+  String(t || "").normalize("NFD").replace(/\\p{M}/gu, "").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+const ultimos10 = (n) => String(n || "").replace(/\\D/g, "").slice(-10);
 const huella = (t) => crypto.createHash("sha256").update(String(t)).digest();
+
+function cifrarCodigoSombra(texto, pem) {
+  if (!pem) throw new Error("Falta PROTOCOLO_CLAVE_PUBLICA");
+  const llave = crypto.createPublicKey(String(pem).replace(/\\\\n/g, "\\n"));
+  if (llave.asymmetricKeyType !== "rsa" || (llave.asymmetricKeyDetails?.modulusLength || 0) < 3072) {
+    throw new Error("La clave publica debe ser RSA de al menos 3072 bits");
+  }
+  const claveSimetrica = crypto.randomBytes(32);
+  const nonce = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", claveSimetrica, nonce);
+  cipher.setAAD(AAD_SOMBRA);
+  const datos = Buffer.concat([cipher.update(String(texto), "utf8"), cipher.final()]);
+  const claveEnvuelta = crypto.publicEncrypt({
+    key: llave,
+    padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
+    oaepHash: "sha256",
+  }, claveSimetrica);
+  const sobre = {
+    v: 1,
+    alg: "RSA-OAEP-256+A256GCM",
+    key: claveEnvuelta.toString("base64url"),
+    nonce: nonce.toString("base64url"),
+    tag: cipher.getAuthTag().toString("base64url"),
+    data: datos.toString("base64url"),
+  };
+  return "SOMBRA1." + Buffer.from(JSON.stringify(sobre)).toString("base64url");
+}
 
 export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo, numeroDueno, ahora = Date.now }) {
   const clave = String(env.CLAVE_INVITADO || "");
-  const destino = String(env.PROTOCOLO_NUMERO || "").replace(/\D/g, "");
+  const destino = String(env.PROTOCOLO_NUMERO || "").replace(/\\D/g, "");
   const mensaje = String(env.PROTOCOLO_MENSAJE || "").trim();
   const nombre = String(env.PROTOCOLO_NOMBRE || "El contacto").trim();
-  const sesiones = new Map(); // numero invitado -> vencimiento
-  const fallos = new Map(); // numero -> { veces, ts }
-  let fallosTotales = []; // momentos de cada clave erronea
-  let reenvio = null; // { invitado, hasta, phoneNumberId }
+  const clavePublica = String(env.PROTOCOLO_CLAVE_PUBLICA || "");
+  const sesiones = new Map();
+  const fallos = new Map();
+  let fallosTotales = [];
+  let reenvio = null;
 
-  const activa = clave.length >= 8;
+  const activa = /^[0-9]{8}$/.test(clave);
   console.log("[SESION INVITADO] Configuración segura:", JSON.stringify({
     claveConfigurada: activa,
     destinoConfigurado: Boolean(destino),
     mensajeConfigurado: Boolean(mensaje),
     nombreConfigurado: Boolean(nombre),
+    cifradoConfigurado: Boolean(clavePublica),
   }));
   const abierta = (n) => (sesiones.get(n) || 0) > ahora();
 
@@ -49,14 +78,14 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
       fallosTotales.push(ahora());
       await enviar(numero, "No pude verificar ese código.", phoneNumberId);
       if (veces === MAX_FALLOS_NUMERO) {
-        await enviar(numeroDueno, `⚠️ Lindsy: bloqueé a +${numero} por 24 h tras ${veces} claves erróneas.`, phoneNumberId);
+        await enviar(numeroDueno, "⚠️ Lindsy: se bloqueó un número por 24 h tras tres claves erróneas.", phoneNumberId);
       }
       return;
     }
     fallos.delete(numero);
     sesiones.set(numero, ahora() + DURACION_MS);
-    await enviar(numero, "¡Hola Zony! Sí, decime qué necesitás.\n\nAl terminar escribí *salir* y borrá este chat.", phoneNumberId);
-    await enviar(numeroDueno, `🔐 Lindsy: se abrió una sesión con tu clave desde +${numero}.`, phoneNumberId);
+    await enviar(numero, "¡Hola Zony! Sí, decime qué necesitás.\\n\\nAl terminar escribí *salir* y borrá este chat.", phoneNumberId);
+    await enviar(numeroDueno, "🔐 Lindsy: se abrió una sesión con tu clave desde un número invitado.", phoneNumberId);
   }
 
   async function ordenDeInvitado(numero, texto, phoneNumberId) {
@@ -71,11 +100,11 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
     let cuerpo = null;
     if (/^(activa|activar|activá) (el )?protocolo ojo de h?al[cs]on$/.test(t)) cuerpo = mensaje;
     else {
-      const m = String(texto).match(/^\s*(?:lindsy[\s,:]*)?(?:dec[ií]le|dile|cont[eé]stale|resp[oó]ndele)\s+(?:que\s+)?(.+)$/is);
-      if (m) cuerpo = `Te escribe Lindsy de parte de Zony: ${m[1].trim()}`;
+      const m = String(texto).match(/^\\s*(?:lindsy[\\s,:]*)?(?:dec[ií]le|dile|cont[eé]stale|resp[oó]ndele)\\s+(?:que\\s+)?(.+)$/is);
+      if (m) cuerpo = "Te escribe Lindsy de parte de Zony: " + m[1].trim();
     }
     if (cuerpo === null) {
-      await enviar(numero, "Puedo hacer esto:\n• *Activa protocolo ojo de halcón*\n• *Decile que …*\n• *Salir*", phoneNumberId);
+      await enviar(numero, "Puedo hacer esto:\\n• *Activa protocolo ojo de halcón*\\n• *Decile que …*\\n• *Salir*", phoneNumberId);
       return;
     }
     if (!destino || !cuerpo) {
@@ -87,14 +116,14 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
     await enviar(
       numero,
       ok
-        ? `📤 WhatsApp aceptó el mensaje para ${nombre} (todavía no confirma que le haya llegado):\n\n${cuerpo}`
-        : `⚠️ No pude enviarle el mensaje a ${nombre}.`,
+        ? "📤 WhatsApp aceptó el mensaje para " + nombre + " (todavía no confirma que le haya llegado):\\n\\n" + cuerpo
+        : "⚠️ No pude enviarle el mensaje a " + nombre + ".",
       phoneNumberId
     );
   }
 
   return {
-    // Devuelve true si el mensaje ya quedo atendido aca.
+    // Devuelve true si el mensaje ya quedó atendido por este módulo.
     async manejar(numero, texto, phoneNumberId, desdeAudio = false) {
       const pareceCodigo = /c[oó]digo|verificaci[oó]n/i.test(String(texto || ""));
       const acceso = !desdeAudio && limpiar(texto).match(ACCESO);
@@ -111,16 +140,22 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
         await intentoDeAcceso(numero, acceso[1], phoneNumberId);
         return true;
       }
-      if (abierta(numero)) {
-        await ordenDeInvitado(numero, texto, phoneNumberId);
+
+      // La respuesta del contacto se reconoce antes de comprobar la sesión del invitado.
+      // Solo se devuelve al número que inició el protocolo y siempre cifrada.
+      if (this.esRespuesta(numero)) {
+        try {
+          const sobre = cifrarCodigoSombra(texto, clavePublica);
+          await enviar(reenvio.invitado, sobre, reenvio.phoneNumberId);
+        } catch (err) {
+          console.error("[CODIGO SOMBRA] No se pudo cifrar o entregar la respuesta:", err.message);
+          // Fallo cerrado: nunca enviar el texto original como alternativa.
+        }
         return true;
       }
-      if (this.esRespuesta(numero)) {
-        const aviso = `💬 ${nombre} respondió${desdeAudio ? " (audio)" : ""}: “${String(texto).slice(0, 700)}”`;
-        // La respuesta de Zoe vuelve exclusivamente al numero prestado que inicio el protocolo.
-        // El vinculo dura 24 h y no depende de que la sesion de control de 15 min siga abierta.
-        const invitado = reenvio.invitado;
-        if (invitado) await enviar(invitado, aviso, reenvio.phoneNumberId);
+
+      if (abierta(numero)) {
+        await ordenDeInvitado(numero, texto, phoneNumberId);
         return true;
       }
       return false;
