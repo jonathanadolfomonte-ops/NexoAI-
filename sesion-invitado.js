@@ -10,13 +10,13 @@ const AAD_SOMBRA = Buffer.from("NEXOAI-CODIGO-SOMBRA-V1");
 
 const ACCESO = /^(?:hola lindsy )?codigo(?: de verif(?:ic)?acion)? ([0-9]{8})$/;
 const limpiar = (t) =>
-  String(t || "").normalize("NFD").replace(/\\p{M}/gu, "").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
-const ultimos10 = (n) => String(n || "").replace(/\\D/g, "").slice(-10);
+  String(t || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const ultimos10 = (n) => String(n || "").replace(/\D/g, "").slice(-10);
 const huella = (t) => crypto.createHash("sha256").update(String(t)).digest();
 
 function cifrarCodigoSombra(texto, pem) {
   if (!pem) throw new Error("Falta PROTOCOLO_CLAVE_PUBLICA");
-  const llave = crypto.createPublicKey(String(pem).replace(/\\\\n/g, "\\n"));
+  const llave = crypto.createPublicKey(String(pem).replace(/\\n/g, "\n"));
   if (llave.asymmetricKeyType !== "rsa" || (llave.asymmetricKeyDetails?.modulusLength || 0) < 3072) {
     throw new Error("La clave publica debe ser RSA de al menos 3072 bits");
   }
@@ -43,7 +43,7 @@ function cifrarCodigoSombra(texto, pem) {
 
 export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo, numeroDueno, ahora = Date.now }) {
   const clave = String(env.CLAVE_INVITADO || "");
-  const destino = String(env.PROTOCOLO_NUMERO || "").replace(/\\D/g, "");
+  const destino = String(env.PROTOCOLO_NUMERO || "").replace(/\D/g, "");
   const mensaje = String(env.PROTOCOLO_MENSAJE || "").trim();
   const nombre = String(env.PROTOCOLO_NOMBRE || "El contacto").trim();
   const clavePublica = String(env.PROTOCOLO_CLAVE_PUBLICA || "");
@@ -70,7 +70,7 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
     const coincide = crypto.timingSafeEqual(huella(intento), huella(clave));
     console.log("[SESION INVITADO] Resultado de verificación:", JSON.stringify({
       claveCoincide: coincide,
-      numeroTerminaEn: String(numero || "").replace(/\\D/g, "").slice(-4),
+      numeroTerminaEn: String(numero || "").replace(/\D/g, "").slice(-4),
     }));
     if (!coincide) {
       const veces = (fallos.get(numero)?.veces || 0) + 1;
@@ -84,7 +84,7 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
     }
     fallos.delete(numero);
     sesiones.set(numero, ahora() + DURACION_MS);
-    await enviar(numero, "¡Hola Zony! Sí, decime qué necesitás.\\n\\nAl terminar escribí *salir* y borrá este chat.", phoneNumberId);
+    await enviar(numero, "¡Hola Zony! Sí, decime qué necesitás.\n\nAl terminar escribí *salir* y borrá este chat.", phoneNumberId);
     await enviar(numeroDueno, "🔐 Lindsy: se abrió una sesión con tu clave desde un número invitado.", phoneNumberId);
   }
 
@@ -100,11 +100,11 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
     let cuerpo = null;
     if (/^(activa|activar|activá) (el )?protocolo ojo de h?al[cs]on$/.test(t)) cuerpo = mensaje;
     else {
-      const m = String(texto).match(/^\\s*(?:lindsy[\\s,:]*)?(?:dec[ií]le|dile|cont[eé]stale|resp[oó]ndele)\\s+(?:que\\s+)?(.+)$/is);
+      const m = String(texto).match(/^\s*(?:lindsy[\s,:]*)?(?:dec[ií]le|dile|cont[eé]stale|resp[oó]ndele)\s+(?:que\s+)?(.+)$/is);
       if (m) cuerpo = "Te escribe Lindsy de parte de Zony: " + m[1].trim();
     }
     if (cuerpo === null) {
-      await enviar(numero, "Puedo hacer esto:\\n• *Activa protocolo ojo de halcón*\\n• *Decile que …*\\n• *Salir*", phoneNumberId);
+      await enviar(numero, "Puedo hacer esto:\n• *Activa protocolo ojo de halcón*\n• *Decile que …*\n• *Salir*", phoneNumberId);
       return;
     }
     if (!destino || !cuerpo) {
@@ -116,7 +116,7 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
     await enviar(
       numero,
       ok
-        ? "📤 WhatsApp aceptó el mensaje para " + nombre + " (todavía no confirma que le haya llegado):\\n\\n" + cuerpo
+        ? "📤 WhatsApp aceptó el mensaje para " + nombre + " (todavía no confirma que le haya llegado):\n\n" + cuerpo
         : "⚠️ No pude enviarle el mensaje a " + nombre + ".",
       phoneNumberId
     );
@@ -132,7 +132,7 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
           moduloActivo: activa,
           coincideFormato: Boolean(acceso),
           desdeAudio: Boolean(desdeAudio),
-          numeroTerminaEn: String(numero || "").replace(/\\D/g, "").slice(-4),
+          numeroTerminaEn: String(numero || "").replace(/\D/g, "").slice(-4),
         }));
       }
       if (!activa) return false;
