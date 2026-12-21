@@ -117,9 +117,10 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
       }
       if (this.esRespuesta(numero)) {
         const aviso = `💬 ${nombre} respondió${desdeAudio ? " (audio)" : ""}: “${String(texto).slice(0, 700)}”`;
-        const invitado = reenvio.invitado && abierta(reenvio.invitado) ? reenvio.invitado : null;
+        // La respuesta de Zoe vuelve exclusivamente al numero prestado que inicio el protocolo.
+        // El vinculo dura 24 h y no depende de que la sesion de control de 15 min siga abierta.
+        const invitado = reenvio.invitado;
         if (invitado) await enviar(invitado, aviso, reenvio.phoneNumberId);
-        await enviar(numeroDueno, aviso, reenvio.phoneNumberId);
         return true;
       }
       return false;
