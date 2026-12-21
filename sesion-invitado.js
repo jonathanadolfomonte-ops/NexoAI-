@@ -25,6 +25,12 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
   let reenvio = null; // { invitado, hasta, phoneNumberId }
 
   const activa = clave.length >= 8;
+  console.log("[SESION INVITADO] Configuración segura:", JSON.stringify({
+    claveConfigurada: activa,
+    destinoConfigurado: Boolean(destino),
+    mensajeConfigurado: Boolean(mensaje),
+    nombreConfigurado: Boolean(nombre),
+  }));
   const abierta = (n) => (sesiones.get(n) || 0) > ahora();
 
   async function intentoDeAcceso(numero, intento, phoneNumberId) {
@@ -32,7 +38,12 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
     if (f && ahora() - f.ts > BLOQUEO_MS) fallos.delete(numero);
     fallosTotales = fallosTotales.filter((t) => ahora() - t < BLOQUEO_MS);
     if ((fallos.get(numero)?.veces || 0) >= MAX_FALLOS_NUMERO || fallosTotales.length >= MAX_FALLOS_TOTAL) return;
-    if (!crypto.timingSafeEqual(huella(intento), huella(clave))) {
+    const coincide = crypto.timingSafeEqual(huella(intento), huella(clave));
+    console.log("[SESION INVITADO] Resultado de verificación:", JSON.stringify({
+      claveCoincide: coincide,
+      numeroTerminaEn: String(numero || "").replace(/\\D/g, "").slice(-4),
+    }));
+    if (!coincide) {
       const veces = (fallos.get(numero)?.veces || 0) + 1;
       fallos.set(numero, { veces, ts: ahora() });
       fallosTotales.push(ahora());
@@ -85,8 +96,17 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
   return {
     // Devuelve true si el mensaje ya quedo atendido aca.
     async manejar(numero, texto, phoneNumberId, desdeAudio = false) {
-      if (!activa) return false;
+      const pareceCodigo = /c[oó]digo|verificaci[oó]n/i.test(String(texto || ""));
       const acceso = !desdeAudio && String(texto).match(ACCESO);
+      if (pareceCodigo) {
+        console.log("[SESION INVITADO] Mensaje de posible acceso:", JSON.stringify({
+          moduloActivo: activa,
+          coincideFormato: Boolean(acceso),
+          desdeAudio: Boolean(desdeAudio),
+          numeroTerminaEn: String(numero || "").replace(/\\D/g, "").slice(-4),
+        }));
+      }
+      if (!activa) return false;
       if (acceso) {
         await intentoDeAcceso(numero, acceso[1], phoneNumberId);
         return true;
