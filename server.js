@@ -409,11 +409,25 @@ async function enviarPlantillaPrimerMensaje(numero, phoneNumberId) {
   return false;
 }
 
+const TEXTO_PLANTILLA_PROTOCOLO = "Hola, soy Zony, estoy bien. En una hora voy. ¿Cómo está Taco?";
+
 async function usarPlantillaPrimerMensaje(destino, phoneNumberId) {
   const clave = ultimos10(destino);
   const o = ordenesRecientes.get(clave);
   if (!o || o.plantilla) return;
   o.plantilla = true;
+  // El mensaje del protocolo tiene su propia plantilla aprobada en Meta, con el mismo texto
+  if (o.mensaje === TEXTO_PLANTILLA_PROTOCOLO) {
+    for (const d of variantesNumero(destino)) {
+      const r = await fetch(`https://graph.facebook.com/v21.0/${phoneNumberId}/messages`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ messaging_product: "whatsapp", to: d, type: "template", template: { name: "protocolo_ojo_de_halcon", language: { code: "es_AR" } } }),
+      });
+      if (r.ok) return;
+      console.error(`Error enviando plantilla del protocolo a ${d}:`, r.status, (await r.text().catch(() => "")).slice(0, 200));
+    }
+  }
   const ok = await enviarPlantillaPrimerMensaje(destino, phoneNumberId);
   if (ok) {
     mensajesPendientes.set(clave, { mensaje: o.mensaje, ts: Date.now() });
