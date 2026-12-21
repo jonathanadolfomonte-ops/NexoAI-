@@ -6,6 +6,7 @@ import OpenAI from "openai";
 import { manejarAgenda } from "./agenda.js";
 import { registrarApiApp } from "./app-api.js";
 import { limitePorNumero } from "./limite.js";
+import { crearSesionInvitado } from "./sesion-invitado.js";
 
 const {
   PORT = 3000,
@@ -485,6 +486,18 @@ async function manejarOrdenDeJonathan(orden, phoneNumberId) {
 }
 // ---- Fin: mensajes de Jonathan a terceros
 
+// Sesion desde un numero prestado y protocolo (ver sesion-invitado.js)
+const sesionInvitado = crearSesionInvitado({
+  enviar: (n, t, id) => enviar(n, t, id),
+  enviarProtocolo: async (destino, mensaje, id) => {
+    ordenesRecientes.set(ultimos10(destino), { mensaje, ts: Date.now(), plantilla: false, falloAvisado: false });
+    const ok = await enviarConResultado(destino, mensaje, id);
+    if (!ok) await usarPlantillaPrimerMensaje(destino, id);
+    return ok;
+  },
+  numeroDueno: NUMERO_AVISO_JONATHAN,
+});
+
 // Asistente personal separado. Si Groq falla, nunca se deriva la consulta a Claude.
 const MAX_AUDIO_BYTES = 1_500_000;
 
@@ -514,6 +527,14 @@ async function transcribirAudio(mediaId) {
 }
 
 async function procesarAsistentePersonal(numero, texto, phoneNumberId = ID_TELEFONO_PREDETERMINADO, desdeAudio = false) {
+  // Si quedo un mensaje del protocolo esperando respuesta a la plantilla, se entrega primero
+  const enCola = mensajesPendientes.get(ultimos10(numero));
+  if (enCola && sesionInvitado.esRespuesta(numero)) {
+    mensajesPendientes.delete(ultimos10(numero));
+    await enviar(numero, enCola.mensaje, phoneNumberId);
+  }
+  if (await sesionInvitado.manejar(numero, texto, phoneNumberId, desdeAudio)) return;
+
   if (!groq) {
     await enviar(numero, "El asistente personal todavía no está activado. Falta configurar GROQ_API_KEY. La atención habitual de NexoAI permanece separada.", phoneNumberId);
     return;
@@ -677,7 +698,7 @@ async function procesar(m, phoneNumberId = ID_TELEFONO_PREDETERMINADO) {
         return;
       }
       console.log(`Audio de ${numero} transcripto (${texto.length} caracteres)`);
-      await enviar(numero, `🎧 Te escuché: “${texto.slice(0, 300)}”`, phoneNumberId);
+      if (!sesionInvitado.esRespuesta(numero)) await enviar(numero, `🎧 Te escuché: “${texto.slice(0, 300)}”`, phoneNumberId);
       await procesarAsistentePersonal(numero, texto, phoneNumberId, true);
       return;
     }
