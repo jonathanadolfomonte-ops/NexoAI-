@@ -7,6 +7,7 @@ import { manejarAgenda } from "./agenda.js";
 import { registrarApiApp } from "./app-api.js";
 import { limitePorNumero } from "./limite.js";
 import { crearSesionInvitado } from "./sesion-invitado.js";
+import { crearBusquedaWeb } from "./busqueda-web.js";
 
 const {
   PORT = 3000,
@@ -512,6 +513,8 @@ const sesionInvitado = crearSesionInvitado({
   numeroDueno: NUMERO_AVISO_JONATHAN,
 });
 
+const busquedaWeb = crearBusquedaWeb();
+
 // Asistente personal separado. Si Groq falla, nunca se deriva la consulta a Claude.
 const MAX_AUDIO_BYTES = 1_500_000;
 
@@ -631,6 +634,15 @@ async function procesarAsistentePersonal(numero, texto, phoneNumberId = ID_TELEF
     if (historial[0]?.role === "assistant") historial.shift();
     historialesPersonal.set(numero, historial);
     await enviar(numero, respuesta, phoneNumberId);
+    return;
+  }
+  const web = await busquedaWeb.manejar({ numero, texto, esDueno: esJonathan(numero) });
+  if (web) {
+    historial.push({ role: "user", content: texto }, { role: "assistant", content: web });
+    while (historial.length > MAX_HISTORIAL) historial.shift();
+    if (historial[0]?.role === "assistant") historial.shift();
+    historialesPersonal.set(numero, historial);
+    await enviar(numero, web, phoneNumberId);
     return;
   }
   historial.push({ role: "user", content: texto });
