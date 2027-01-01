@@ -461,7 +461,13 @@ async function manejarFalloEntrega(s, phoneNumberId) {
   await enviar(NUMERO_AVISO_JONATHAN, `⚠️ WhatsApp no pudo entregar el mensaje a +${destino}${detalleError}. Escribile vos: https://wa.me/${destino}`, phoneNumberId);
 }
 
-async function manejarOrdenDeJonathan(orden, phoneNumberId) {
+// Orden dictada por voz: se muestra el destino y el texto, y no sale nada hasta que Jonathan confirme.
+const PLAZO_CONFIRMACION = 5 * 60 * 1000;
+const ordenPorConfirmar = { destino: null, mensaje: "", ts: 0 };
+const CONFIRMA_SI = /^\s*s[ií]([\s,]*(dale|mandalo|mandáselo|envialo|enviá))?[\s.!¡]*$/i;
+const CONFIRMA_NO = /^\s*(no|cancel[aá]r?)([\s,]*(lo mandes|cancel[aá](lo)?))?[\s.!¡]*$/i;
+
+async function manejarOrdenDeJonathan(orden, phoneNumberId, porVoz = false) {
   const jonathan = NUMERO_AVISO_JONATHAN;
   if (!orden.destino) {
     await enviar(jonathan, "No entendí el número. Escribilo con código de área, sin 0 ni 15. Por ejemplo: Lindsy, escribile al 3873123456 que ya llegué.", phoneNumberId);
@@ -480,9 +486,21 @@ async function manejarOrdenDeJonathan(orden, phoneNumberId) {
   if (!mensaje || /SIN_MENSAJE/.test(mensaje)) {
     ordenEnEspera.destino = orden.destino;
     ordenEnEspera.ts = Date.now();
+    ordenEnEspera.porVoz = porVoz;
     await enviar(jonathan, `¿Qué querés que le diga a +${orden.destino}? Escribime solo el mensaje, por ejemplo: ya llegué y mañana lo llamo.`, phoneNumberId);
     return;
   }
+  if (porVoz) {
+    Object.assign(ordenPorConfirmar, { destino: orden.destino, mensaje, ts: Date.now() });
+    await enviar(jonathan, `🎙️ Voy a mandar a +${orden.destino}:\n\n${mensaje}\n\n¿Lo envío? Respondé sí o no.`, phoneNumberId);
+    return;
+  }
+  await enviarMensajeDeJonathan(orden.destino, mensaje, phoneNumberId);
+}
+
+async function enviarMensajeDeJonathan(destino, mensaje, phoneNumberId) {
+  const jonathan = NUMERO_AVISO_JONATHAN;
+  const orden = { destino };
   ordenesRecientes.set(ultimos10(orden.destino), { mensaje, ts: Date.now(), plantilla: false, falloAvisado: false });
   if (ordenesRecientes.size > 200) ordenesRecientes.clear();
   const ok = await enviarConResultado(orden.destino, mensaje, phoneNumberId);
@@ -556,10 +574,22 @@ async function procesarAsistentePersonal(numero, texto, phoneNumberId = ID_TELEF
 
   if (esJonathan(numero)) {
     limpiarSolicitudesContacto();
-    if (desdeAudio) {
-      const esperandoVoz = ordenEnEspera.destino && Date.now() - ordenEnEspera.ts < 10 * 60 * 1000;
-      if (/^\s*(acepto|rechazo)\b/i.test(texto) || leerOrdenDeJonathan(texto) || esperandoVoz) {
-        await enviar(numero, "Te escuché 🎧, pero por seguridad las órdenes y los códigos de aceptar/rechazar los necesito por escrito.", phoneNumberId);
+    if (desdeAudio && /^\s*(acepto|rechazo)\b/i.test(texto)) {
+      await enviar(numero, "Te escuché 🎧, pero por seguridad los códigos de aceptar/rechazar los necesito por escrito.", phoneNumberId);
+      return;
+    }
+    if (ordenPorConfirmar.destino) {
+      const { destino, mensaje, ts } = ordenPorConfirmar;
+      // Cualquier respuesta cierra la confirmación: un "sí" posterior no debe disparar un envío viejo.
+      ordenPorConfirmar.destino = null;
+      const vigente = Date.now() - ts < PLAZO_CONFIRMACION;
+      if (CONFIRMA_SI.test(texto)) {
+        if (vigente) await enviarMensajeDeJonathan(destino, mensaje, phoneNumberId);
+        else await enviar(numero, "Pasaron más de 5 minutos, así que no lo mandé. Dame la orden de nuevo.", phoneNumberId);
+        return;
+      }
+      if (CONFIRMA_NO.test(texto)) {
+        await enviar(numero, "Listo, no lo mandé.", phoneNumberId);
         return;
       }
     }
@@ -592,11 +622,11 @@ async function procesarAsistentePersonal(numero, texto, phoneNumberId = ID_TELEF
         await enviar(numero, "Dale 😊 ¿Cuál es el mensaje? Escribilo y se lo mando.", phoneNumberId);
         return;
       }
-      orden = { destino: ordenEnEspera.destino, instruccion: texto };
+      orden = { destino: ordenEnEspera.destino, instruccion: texto, porVoz: ordenEnEspera.porVoz };
     }
     if (orden) {
       ordenEnEspera.destino = null;
-      await manejarOrdenDeJonathan(orden, phoneNumberId).catch((err) => console.error("Error con la orden de Jonathan:", err));
+      await manejarOrdenDeJonathan(orden, phoneNumberId, desdeAudio || Boolean(orden.porVoz)).catch((err) => console.error("Error con la orden de Jonathan:", err));
       return;
     }
   }
