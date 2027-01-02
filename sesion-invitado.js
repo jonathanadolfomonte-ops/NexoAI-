@@ -93,7 +93,7 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
     sesiones.set(numero, ahora() + DURACION_MS);
     if (/^(salir|cerrar( la)? sesion|chau)( lindsy)?$/.test(t)) {
       sesiones.delete(numero);
-      if (reenvio?.invitado === numero) reenvio.invitado = null;
+      if (reenvio?.invitado === numero) reenvio = null;
       await enviar(numero, "Listo, sesión cerrada. Borrá este chat del teléfono.", phoneNumberId);
       return;
     }
@@ -161,7 +161,7 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
       return false;
     },
     esRespuesta(numero) {
-      return Boolean(reenvio && reenvio.hasta > ahora() && destino && ultimos10(numero) === ultimos10(destino));
+      return Boolean(reenvio?.invitado && reenvio.hasta > ahora() && destino && ultimos10(numero) === ultimos10(destino));
     },
     haySesion: abierta,
   };
