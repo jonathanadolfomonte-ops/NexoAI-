@@ -11,7 +11,7 @@ const AAD_SOMBRA = Buffer.from("NEXOAI-CODIGO-SOMBRA-V1");
 // Órdenes del invitado, escritas o dictadas (la transcripción no siempre es exacta).
 const PROTOCOLO = /^(?:activa|activar) (?:el )?protocolo ojos? de h?al[cs]on$/;
 const PROTOCOLO_CON_TEXTO = /^\W*(?:(?:hola\W+)?lind[sz]e?y\W+)?(?:activa|activá|activar)\s+(?:el\s+)?protocolo\s+ojos?\s+de\s+h?al[cs][oó]n\W+(?:y\s+)?el\s+mensaje\s+(?:es|ser[aá]|ser[ií]a)\W+(.+)$/is;
-const DECILE = /^\s*(?:(?:hola\s+)?lind[sz]e?y[\s,.:]*)?(?:dec[ií]le|dile|av[ií]sale|cont[eé]stale|resp[oó]ndele)(?:\s+a(?:l contacto)?(?:\s+llamad[oa])?\s+\p{Lu}\p{L}+)?[\s,:]+(?:que\s+)?(.+)$/isu;
+const DECILE = /^\s*(?:(?:hola\s+)?lind[sz]e?y[\s,.:]*)?(?:dec[ií]r?le|dile|av[ií]sar?le|cont[eé]star?le|responderle|resp[oó]ndele)(?:\s+a(?:l contacto)?(?:\s+llamad[oa])?\s+\p{Lu}\p{L}+)?[\s,:]+(?:que\s+)?(.+)$/isu;
 const PEDIDO_FINAL = /[\s,.;]*(?:env[ií]al[oa]|m[aá]ndal[oa])(?:,?\s*por favor)?[\s.!]*$/i;
 const ACCESO = /^(?:hola lindsy )?codigo(?: de verif(?:ic)?acion)? ([0-9]{8})$/;
 const limpiar = (t) =>

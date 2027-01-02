@@ -45,3 +45,10 @@ test("una frase no reconocida avisa que no se envio nada", async () => {
   assert.equal(protocolo.length, 0);
   assert.match(salidas.at(-1), /^No envié nada/);
 });
+
+test("acepta la transcripcion con infinitivo: Decirle a Zoe que", async () => {
+  const { protocolo, decir } = await abrir();
+  await decir("Decirle a Zoe que estoy bien, que en un ratito ya voy");
+  await decir("sí");
+  assert.deepEqual(protocolo, ["Te escribe Lindsy de parte de Zony: estoy bien, que en un ratito ya voy"]);
+});
