@@ -66,6 +66,7 @@ test("codigo, protocolo y respuesta cifrada de Zoe sin sesion de invitada", asyn
   assert.equal(String(mensaje[1]).includes("Bueno, cuidate"), false);
   assert.equal(descifrar(mensaje[1]), "Bueno, cuidate");
   await s.manejar(G, "decile que estamos de acuerdo", "id", true);
+  await s.manejar(G, "sí", "id", true);
   assert.ok(salida.some(([n, x]) => n === "PROTO " + ZOE && x.endsWith("estamos de acuerdo")));
   await s.manejar(G, "salir");
   assert.equal(s.haySesion(G), false);

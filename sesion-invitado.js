@@ -8,6 +8,11 @@ const MAX_FALLOS_NUMERO = 3;
 const MAX_FALLOS_TOTAL = 10;
 const AAD_SOMBRA = Buffer.from("NEXOAI-CODIGO-SOMBRA-V1");
 
+// Órdenes del invitado, escritas o dictadas (la transcripción no siempre es exacta).
+const PROTOCOLO = /^(?:activa|activar) (?:el )?protocolo ojos? de h?al[cs]on$/;
+const PROTOCOLO_CON_TEXTO = /^\W*(?:(?:hola\W+)?lind[sz]e?y\W+)?(?:activa|activá|activar)\s+(?:el\s+)?protocolo\s+ojos?\s+de\s+h?al[cs][oó]n\W+(?:y\s+)?el\s+mensaje\s+(?:es|ser[aá]|ser[ií]a)\W+(.+)$/is;
+const DECILE = /^\s*(?:(?:hola\s+)?lind[sz]e?y[\s,.:]*)?(?:dec[ií]le|dile|av[ií]sale|cont[eé]stale|resp[oó]ndele)(?:\s+a(?:l contacto)?(?:\s+llamad[oa])?\s+\p{Lu}\p{L}+)?[\s,:]+(?:que\s+)?(.+)$/isu;
+const PEDIDO_FINAL = /[\s,.;]*(?:env[ií]al[oa]|m[aá]ndal[oa])(?:,?\s*por favor)?[\s.!]*$/i;
 const ACCESO = /^(?:hola lindsy )?codigo(?: de verif(?:ic)?acion)? ([0-9]{8})$/;
 const limpiar = (t) =>
   String(t || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -49,6 +54,7 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
   const clavePublica = String(env.PROTOCOLO_CLAVE_PUBLICA || "");
   const sesiones = new Map();
   const fallos = new Map();
+  const porConfirmar = new Map();
   let fallosTotales = [];
   let reenvio = null;
 
@@ -83,28 +89,45 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
       return;
     }
     fallos.delete(numero);
+    porConfirmar.delete(numero);
     sesiones.set(numero, ahora() + DURACION_MS);
     await enviar(numero, "¡Hola Zony! Sí, decime qué necesitás.\n\nAl terminar escribí *salir* y borrá este chat.", phoneNumberId);
     await enviar(numeroDueno, "🔐 Lindsy: se abrió una sesión con tu clave desde un número invitado.", phoneNumberId);
   }
 
-  async function ordenDeInvitado(numero, texto, phoneNumberId) {
+  async function ordenDeInvitado(numero, texto, phoneNumberId, desdeAudio) {
     const t = limpiar(texto).replace(/^(hola )?(lindsy )?/, "");
     sesiones.set(numero, ahora() + DURACION_MS);
     if (/^(salir|cerrar( la)? sesion|chau)( lindsy)?$/.test(t)) {
       sesiones.delete(numero);
+      porConfirmar.delete(numero);
       if (reenvio?.invitado === numero) reenvio = null;
       await enviar(numero, "Listo, sesión cerrada. Borrá este chat del teléfono.", phoneNumberId);
       return;
     }
     let cuerpo = null;
-    if (/^(activa|activar|activá) (el )?protocolo ojo de h?al[cs]on$/.test(t)) cuerpo = mensaje;
+    const pendiente = porConfirmar.get(numero);
+    porConfirmar.delete(numero);
+    if (pendiente && /^(si|dale|confirmo|envialo|mandalo)( por favor)?$/.test(t)) cuerpo = pendiente;
+    else if (pendiente && /^no$/.test(t)) {
+      await enviar(numero, "Listo, no envié nada.", phoneNumberId);
+      return;
+    } else if (PROTOCOLO.test(t)) cuerpo = mensaje;
     else {
-      const m = String(texto).match(/^\s*(?:lindsy[\s,:]*)?(?:dec[ií]le|dile|cont[eé]stale|resp[oó]ndele)\s+(?:que\s+)?(.+)$/is);
-      if (m) cuerpo = "Te escribe Lindsy de parte de Zony: " + m[1].trim();
+      const m = String(texto).match(PROTOCOLO_CON_TEXTO) || String(texto).match(DECILE);
+      const dicho = m?.[1].replace(PEDIDO_FINAL, "").trim();
+      if (dicho) {
+        cuerpo = "Te escribe Lindsy de parte de Zony: " + dicho;
+        // Un audio puede transcribirse mal: se muestra el texto y no sale hasta confirmar.
+        if (desdeAudio) {
+          porConfirmar.set(numero, cuerpo);
+          await enviar(numero, "🎙️ Voy a mandarle a " + nombre + ":\n\n" + cuerpo + "\n\n¿Lo envío? Respondé *sí* o *no*.", phoneNumberId);
+          return;
+        }
+      }
     }
     if (cuerpo === null) {
-      await enviar(numero, "Puedo hacer esto:\n• *Activa protocolo ojo de halcón*\n• *Decile que …*\n• *Salir*", phoneNumberId);
+      await enviar(numero, "No envié nada. Puedo hacer esto:\n• *Activa protocolo ojo de halcón*\n• *Decile que …*\n• *Salir*", phoneNumberId);
       return;
     }
     if (!destino || !cuerpo) {
@@ -155,7 +178,7 @@ export function crearSesionInvitado({ env = process.env, enviar, enviarProtocolo
       }
 
       if (abierta(numero)) {
-        await ordenDeInvitado(numero, texto, phoneNumberId);
+        await ordenDeInvitado(numero, texto, phoneNumberId, desdeAudio);
         return true;
       }
       return false;
